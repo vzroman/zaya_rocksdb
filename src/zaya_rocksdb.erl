@@ -117,6 +117,8 @@
 -define(DECODE_VALUE(V), binary_to_term(V) ).
 -define(ENCODE_VALUE(V), term_to_binary(V) ).
 
+-define(BYPASS_BATCH_SIZE, 100).
+
 %%=================================================================
 %%	SERVICE API
 %%=================================================================
@@ -357,7 +359,8 @@ read(#ref{ref = Ref, read = Params}=R, [Key|Rest])->
 read(_R,[])->
   [].
 
-write(#ref{ref = Ref, write = Params, pool = disabled}, KVs)->
+write(#ref{ref = Ref, write = Params, pool = Pool}, KVs)
+  when Pool =:= disabled; length(KVs) > ?BYPASS_BATCH_SIZE->
   Ops = prepare_write(KVs),
   case rocksdb:write(Ref, Ops, Params) of
     ok->ok;
@@ -370,7 +373,8 @@ write(#ref{pool = Pool}, KVs)->
 prepare_write(KVs)->
   [{put,?ENCODE_KEY(K),?ENCODE_VALUE(V)} || {K,V} <- KVs].
 
-delete(#ref{ref = Ref, write = Params, pool = disabled}, Keys)->
+delete(#ref{ref = Ref, write = Params, pool = Pool}, Keys)
+  when Pool =:= disabled; length(Keys) > ?BYPASS_BATCH_SIZE->
   Ops = prepare_delete(Keys),
   case rocksdb:write(Ref, Ops, Params) of
     ok -> ok;
@@ -689,7 +693,8 @@ dump_batch(#ref{ref = Ref, write = Params}, KVs)->
 %%=================================================================
 %%	TRANSACTION API
 %%=================================================================
-commit( #ref{ ref = Ref, write = Params, pool = disabled}, Write, Delete )->
+commit( #ref{ ref = Ref, write = Params, pool = Pool}, Write, Delete )
+  when Pool =:= disabled; (length(Write)+length(Delete)) > ?BYPASS_BATCH_SIZE ->
   Commit = prepare_commit( Write, Delete ),
   ok = rocksdb:write( Ref, Commit, Params);
 commit( #ref{ pool = Pool}, Write, Delete )->
